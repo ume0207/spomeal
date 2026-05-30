@@ -58,18 +58,24 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   )
   const authData = await authRes.json() as { users?: Array<{ id: string; email?: string; created_at?: string; user_metadata?: { full_name?: string } }> }
 
-  // profiles 全件取得
+  // profiles 全件取得（select 指定なしで列存在依存を排除）
   const profRes = await fetch(
-    `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/profiles?select=id,subscription_status,subscription_plan,is_free_account,free_coupon_code&limit=10000`,
+    `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/profiles?limit=10000`,
     { headers: supaHeaders }
   )
-  const profiles = profRes.ok ? await profRes.json() as Array<{
+  let profiles: Array<{
     id: string
     subscription_status?: string | null
     subscription_plan?: string | null
     is_free_account?: boolean | null
     free_coupon_code?: string | null
-  }> : []
+  }> = []
+  let profDebug = ''
+  if (profRes.ok) {
+    profiles = await profRes.json() as typeof profiles
+  } else {
+    profDebug = await profRes.text()
+  }
 
   // 突き合わせ
   const profMap = new Map(profiles.map(p => [p.id, p]))
@@ -97,7 +103,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     unsubscribed: list.filter(m => !m.subscription_status || m.subscription_status === '').length,
   }
 
-  return new Response(JSON.stringify({ ok: true, summary, members: list }, null, 2), {
+  return new Response(JSON.stringify({
+    ok: true,
+    summary,
+    members: list,
+    debug: {
+      profilesFetchStatus: profRes.status,
+      profilesCount: profiles.length,
+      profDebug: profDebug ? profDebug.slice(0, 500) : undefined,
+      sampleProfile: profiles[0] ? Object.keys(profiles[0]) : [],
+    },
+  }, null, 2), {
     status: 200,
     headers: cors,
   })
