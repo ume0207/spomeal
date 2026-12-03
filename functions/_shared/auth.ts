@@ -73,7 +73,7 @@ const ADMIN_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30日
 /**
  * HMAC-SHA256 署名を16進文字列で返す
  */
-async function hmacSign(secret: string, message: string): Promise<string> {
+export async function hmacSign(secret: string, message: string): Promise<string> {
   const encoder = new TextEncoder()
   const key = await crypto.subtle.importKey(
     'raw',
@@ -91,7 +91,7 @@ async function hmacSign(secret: string, message: string): Promise<string> {
 /**
  * 定数時間で2つの文字列を比較（タイミング攻撃対策）
  */
-function timingSafeEqual(a: string, b: string): boolean {
+export function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false
   let diff = 0
   for (let i = 0; i < a.length; i++) {
