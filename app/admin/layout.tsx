@@ -11,6 +11,7 @@ const navItems = [
   { href: '/admin/schedule', label: 'スケジュール', tutorialId: 'admin-schedule' },
   { href: '/admin/staff', label: 'スタッフ', tutorialId: 'admin-staff' },
   { href: '/admin/shift', label: 'シフト', tutorialId: 'admin-shift' },
+  { href: '/admin/teams', label: 'チーム', tutorialId: 'admin-teams' },
 ]
 
 interface AdminSession {
