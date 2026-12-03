@@ -10,7 +10,19 @@ interface Env {
 
 export const onRequestOptions: PagesFunction = async ({ request }) => handleOptions(request)
 
-// GET /api/team/member-data?teamId=&id= → 選手のページ（食事・体組成・目標）
+// 日本時間の今日（YYYY-MM-DD）
+function todayJst(): string {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+function isValidDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const d = new Date(`${s}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+
+// GET /api/team/member-data?teamId=&id=&date= → 選手のページ（1日分の食事・体組成・目標）
+// date（YYYY-MM-DD）を省くと、最後に食事を記録した日（記録が無ければ今日）を返す。
 // 担当チームで、かつその選手がチームに参加していて今アプリを使える時だけ返す。
 // それ以外は 404 にして、選手がいるかどうかも分からないようにする。
 // 名前・ふりがな以外の個人情報（メール・電話番号・住所など）は返さない。
@@ -25,17 +37,29 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const url = new URL(request.url)
   const teamId = url.searchParams.get('teamId')
   const userId = url.searchParams.get('id')
+  const dateParam = url.searchParams.get('date')
   if (!isUuid(teamId) || !isUuid(userId)) return notFound()
+  if (dateParam !== null && !isValidDate(dateParam)) {
+    return json({ success: false, error: '日付の形が正しくありません' }, 400)
+  }
   if (!auth.teams.some((t) => t.id === teamId)) return notFound()
   if (!(await isTeamMember(env, teamId, userId))) return notFound()
 
   const base = env.NEXT_PUBLIC_SUPABASE_URL
   const init = { headers: sbHeaders(env) }
   try {
-    // 並び順・件数は /api/admin/member-data と同じ（食事は最新90件、体組成は最新30件）
+    // 最後に食事を記録した日（日付を指定しない時は、その日を表示する）
+    const latestRes = await fetch(
+      `${base}/rest/v1/meal_records?user_id=eq.${userId}&select=meal_date&order=meal_date.desc&limit=1`, init
+    )
+    const latestRows = (latestRes.ok ? await latestRes.json() : []) as Array<{ meal_date: string }>
+    const latestMealDate = latestRows[0]?.meal_date ?? null
+    const date = dateParam ?? latestMealDate ?? todayJst()
+
+    // 食事は指定した1日分を記録した順に。体組成は最新30件（/api/admin/member-data と同じ）
     const [userRes, mealRes, bodyRes, goalRes] = await Promise.all([
       fetch(`${base}/auth/v1/admin/users/${userId}`, init),
-      fetch(`${base}/rest/v1/meal_records?user_id=eq.${userId}&select=id,meal_type,meal_date,created_at,items,calories_kcal,protein_g,fat_g,carbs_g,photo_url,advice&order=meal_date.desc,created_at.desc&limit=90`, init),
+      fetch(`${base}/rest/v1/meal_records?user_id=eq.${userId}&meal_date=eq.${date}&select=id,meal_type,meal_date,created_at,items,calories_kcal,protein_g,fat_g,carbs_g,photo_url,advice&order=created_at.asc&limit=50`, init),
       fetch(`${base}/rest/v1/body_records?user_id=eq.${userId}&select=date,weight,body_fat,muscle,bmi&order=date.desc&limit=30`, init),
       fetch(`${base}/rest/v1/user_goals?user_id=eq.${userId}&limit=1`, init),
     ])
@@ -91,6 +115,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
         name: str(meta.full_name) || str(meta.display_name) || '（名前未設定）',
         furigana: str(meta.furigana),
       },
+      date,
+      latestMealDate,
       meals,
       body,
       goal,

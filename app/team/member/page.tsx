@@ -49,10 +49,15 @@ interface Goal {
 
 interface MemberData {
   member: { id: string; name: string; furigana: string }
-  meals: Meal[]
+  date: string // 表示している日（YYYY-MM-DD）
+  latestMealDate: string | null // 最後に食事を記録した日
+  meals: Meal[] // date の1日分
   body: BodyRecord[]
   goal: Goal | null
 }
+
+// 日付を変えた時に読み直す、1日分の食事
+type DayView = { key: string; date: string; status: 'loading' | 'ok' | 'error'; meals: Meal[]; error?: string }
 
 type LoadState =
   | { status: 'loading' }
@@ -155,18 +160,77 @@ function labelOf(labels: Record<string, string>, value: string | null | undefine
   return value ? labels[value] || value : '-'
 }
 
-// 日付ごとにまとめ、新しい日付から並べる（同じ日の中は API の順＝記録の新しい順）
-function groupByDate(meals: Meal[]): { date: string; entries: { key: string; meal: Meal }[] }[] {
-  const groups = new Map<string, { key: string; meal: Meal }[]>()
-  meals.forEach((meal, i) => {
-    const date = meal.date || ''
-    const entry = { key: meal.id || `meal-${i}`, meal }
-    const list = groups.get(date)
-    if (list) list.push(entry)
-    else groups.set(date, [entry])
-  })
-  return Array.from(groups, ([date, entries]) => ({ date, entries }))
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+// 日本時間の今日（YYYY-MM-DD）
+function todayJst(): string {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+// '2026-12-01' を days 日ずらす
+function shiftDate(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+// 1日の合計（kcal・P・F・C）
+function sumMeals(meals: Meal[]) {
+  return meals.reduce(
+    (t, m) => ({
+      kcal: t.kcal + (toNum(m.totalKcal) ?? 0),
+      protein: t.protein + (toNum(m.totalProtein) ?? 0),
+      fat: t.fat + (toNum(m.totalFat) ?? 0),
+      carbs: t.carbs + (toNum(m.totalCarbs) ?? 0),
+    }),
+    { kcal: 0, protein: 0, fat: 0, carbs: 0 }
+  )
+}
+
+// 「この日の合計」。目標があれば目標と比べて見せる
+function DayTotal({ meals, goal }: { meals: Meal[]; goal: Goal | null }) {
+  const t = sumMeals(meals)
+  const goalKcal = toNum(goal?.cal)
+  const pct = goalKcal && goalKcal > 0 ? Math.round((t.kcal / goalKcal) * 100) : null
+  const pfc = [
+    { label: 'タンパク質', value: t.protein, goal: toNum(goal?.protein), color: '#ef4444', bg: '#fef2f2' },
+    { label: '脂質', value: t.fat, goal: toNum(goal?.fat), color: '#f59e0b', bg: '#fffbeb' },
+    { label: '炭水化物', value: t.carbs, goal: toNum(goal?.carbs), color: '#3b82f6', bg: '#eff6ff' },
+  ]
+  return (
+    <div style={{ ...cardStyle, padding: '16px', marginBottom: '12px' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '8px' }}>
+        <span style={{ fontSize: '13px', fontWeight: 800, color: '#374151', flexShrink: 0 }}>この日の合計</span>
+        <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          <strong style={{ fontSize: '26px', fontWeight: 900, color: '#111827' }}>{Math.round(t.kcal).toLocaleString()}</strong>
+          <span style={{ fontSize: '12px', color: '#9ca3af', marginLeft: '3px' }}>kcal</span>
+          {goalKcal ? (
+            <span style={{ fontSize: '12px', color: '#6b7280', marginLeft: '6px' }}>
+              / 目標 {Math.round(goalKcal).toLocaleString()}
+            </span>
+          ) : null}
+        </span>
+      </div>
+      {pct !== null && (
+        <div style={{ marginTop: '8px' }}>
+          <div style={{ height: '6px', background: '#f3f4f6', borderRadius: '999px', overflow: 'hidden' }}>
+            <div style={{ width: `${Math.min(pct, 100)}%`, height: '100%', background: '#22c55e', borderRadius: '999px' }} />
+          </div>
+          <div style={{ marginTop: '4px', fontSize: '11px', color: '#6b7280', textAlign: 'right' }}>目標の {pct}%</div>
+        </div>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginTop: '12px' }}>
+        {pfc.map((x) => (
+          <div key={x.label} style={{ background: x.bg, borderRadius: '10px', padding: '8px 4px', textAlign: 'center', minWidth: 0 }}>
+            <div style={{ fontSize: '15px', fontWeight: 800, color: x.color, fontVariantNumeric: 'tabular-nums' }}>
+              {x.value.toFixed(1)}<span style={{ fontSize: '10px', fontWeight: 600 }}>g</span>
+            </div>
+            <div style={{ fontSize: '10px', color: '#6b7280', whiteSpace: 'nowrap' }}>
+              {x.label}{x.goal ? ` / ${Math.round(x.goal)}g` : ''}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function MealCard({ meal, open, onToggle }: { meal: Meal; open: boolean; onToggle: () => void }) {
@@ -305,6 +369,29 @@ function MemberContent() {
   const [result, setResult] = useState<{ teamId: string; memberId: string; state: LoadState } | null>(null)
   const [tab, setTab] = useState<Tab>('meals')
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [dayView, setDayView] = useState<DayView | null>(null)
+  const viewKey = `${teamId}:${memberId}`
+
+  // 日付を変えたら、その日の食事だけを読み直す（古い応答は捨てる）
+  const loadDay = async (date: string) => {
+    const key = viewKey
+    setExpanded(null)
+    setDayView({ key, date, status: 'loading', meals: [] })
+    const settle = (next: DayView) =>
+      setDayView((cur) => (cur && cur.key === key && cur.date === date ? next : cur))
+    try {
+      const res = await teamFetch(
+        `/api/team/member-data?teamId=${encodeURIComponent(teamId)}&id=${encodeURIComponent(memberId)}&date=${date}`
+      )
+      if (res.status === 401) return // teamFetch がログイン画面へ移す
+      const data = await res.json().catch(() => null) as ({ success?: boolean; error?: string; meals?: Meal[] }) | null
+      settle(res.ok && data?.success
+        ? { key, date, status: 'ok', meals: data.meals ?? [] }
+        : { key, date, status: 'error', meals: [], error: data?.error || 'この日の記録を読み込めませんでした' })
+    } catch {
+      settle({ key, date, status: 'error', meals: [], error: '通信エラーが発生しました。電波の良い所でもう一度お試しください' })
+    }
+  }
 
   useEffect(() => {
     if (!teamId || !memberId) return
@@ -321,7 +408,13 @@ function MemberContent() {
         } else {
           const data = await res.json().catch(() => null) as ({ success?: boolean; error?: string } & Partial<MemberData>) | null
           state = res.ok && data?.success && data.member
-            ? { status: 'ok', data: { member: data.member, meals: data.meals ?? [], body: data.body ?? [], goal: data.goal ?? null } }
+            ? {
+              status: 'ok',
+              data: {
+                member: data.member, date: data.date || todayJst(), latestMealDate: data.latestMealDate ?? null,
+                meals: data.meals ?? [], body: data.body ?? [], goal: data.goal ?? null,
+              },
+            }
             : { status: 'error', error: data?.error || '選手の記録を読み込めませんでした' }
         }
       } catch {
@@ -366,8 +459,17 @@ function MemberContent() {
     )
   }
 
-  const { member, meals, body, goal } = state.data
-  const mealGroups = groupByDate(meals)
+  const { member, body, goal, latestMealDate } = state.data
+  // 表示する日：日付を変えていればその日、変えていなければ最初に読み込んだ日
+  const day: DayView = dayView && dayView.key === viewKey
+    ? dayView
+    : { key: viewKey, date: state.data.date, status: 'ok', meals: state.data.meals }
+  const today = todayJst()
+  const navButton = (disabled: boolean): React.CSSProperties => ({
+    width: '44px', height: '44px', flexShrink: 0, borderRadius: '10px', border: 'none',
+    background: disabled ? 'transparent' : '#f3f4f6', color: disabled ? '#d1d5db' : '#374151',
+    fontSize: '20px', fontWeight: 700, fontFamily: 'inherit', cursor: disabled ? 'default' : 'pointer',
+  })
 
   return (
     <div>
@@ -407,29 +509,95 @@ function MemberContent() {
         })}
       </div>
 
-      {/* ===== 食事 ===== */}
+      {/* ===== 食事（1日ずつ） ===== */}
       {tab === 'meals' && (
-        meals.length === 0 ? (
-          <div style={messageStyle}>食事の記録はまだありません</div>
-        ) : (
-          mealGroups.map((g) => (
-            <section key={g.date || 'none'} style={{ marginBottom: '18px' }}>
-              <h2 style={{ margin: '0 4px 8px', fontSize: '13px', fontWeight: 800, color: '#374151' }}>
-                {g.date ? formatDay(g.date) : '日付なし'}
-              </h2>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {g.entries.map(({ key, meal }) => (
-                  <MealCard
-                    key={key}
-                    meal={meal}
-                    open={expanded === key}
-                    onToggle={() => setExpanded(expanded === key ? null : key)}
-                  />
-                ))}
+        <div>
+          {/* 日付の切り替え。日付を押すとカレンダーが開く */}
+          <div style={{ ...cardStyle, display: 'flex', alignItems: 'center', gap: '6px', padding: '6px', marginBottom: '12px' }}>
+            <button type="button" aria-label="前の日" onClick={() => loadDay(shiftDate(day.date, -1))} style={navButton(false)}>
+              ‹
+            </button>
+            <label
+              style={{
+                position: 'relative', flex: 1, minWidth: 0, minHeight: '44px', display: 'flex',
+                alignItems: 'center', justifyContent: 'center', gap: '6px', cursor: 'pointer',
+              }}
+            >
+              <span style={{ fontSize: '15px', fontWeight: 800, color: '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {formatDay(day.date)}
+              </span>
+              <span aria-hidden="true" style={{ fontSize: '14px', flexShrink: 0 }}>📅</span>
+              <input
+                type="date"
+                aria-label="日付を選ぶ"
+                value={day.date}
+                max={today}
+                onClick={(e) => {
+                  try {
+                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.()
+                  } catch {
+                    // showPicker が使えないブラウザは、標準の動きでカレンダーが開く
+                  }
+                }}
+                onChange={(e) => { if (e.target.value) loadDay(e.target.value) }}
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer' }}
+              />
+            </label>
+            <button
+              type="button"
+              aria-label="次の日"
+              disabled={day.date >= today}
+              onClick={() => loadDay(shiftDate(day.date, 1))}
+              style={navButton(day.date >= today)}
+            >
+              ›
+            </button>
+          </div>
+
+          {day.status === 'loading' && <div style={messageStyle}>読み込み中...</div>}
+          {day.status === 'error' && (
+            <div style={{ ...messageStyle, color: '#dc2626', fontWeight: 600 }}>{day.error}</div>
+          )}
+          {day.status === 'ok' && (
+            day.meals.length === 0 ? (
+              <div style={messageStyle}>
+                この日の食事の記録はありません
+                {latestMealDate && latestMealDate !== day.date && (
+                  <div style={{ marginTop: '12px' }}>
+                    <button
+                      type="button"
+                      onClick={() => loadDay(latestMealDate)}
+                      style={{
+                        minHeight: '40px', padding: '0 16px', borderRadius: '10px', border: '1px solid #bbf7d0',
+                        background: '#f0fdf4', color: '#15803d', fontSize: '13px', fontWeight: 700,
+                        fontFamily: 'inherit', cursor: 'pointer',
+                      }}
+                    >
+                      最後に記録した日（{formatShortDate(latestMealDate)}）を見る
+                    </button>
+                  </div>
+                )}
               </div>
-            </section>
-          ))
-        )
+            ) : (
+              <>
+                <DayTotal meals={day.meals} goal={goal} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {day.meals.map((meal, i) => {
+                    const key = meal.id || `meal-${i}`
+                    return (
+                      <MealCard
+                        key={key}
+                        meal={meal}
+                        open={expanded === key}
+                        onToggle={() => setExpanded(expanded === key ? null : key)}
+                      />
+                    )
+                  })}
+                </div>
+              </>
+            )
+          )}
+        </div>
       )}
 
       {/* ===== 体組成 ===== */}
