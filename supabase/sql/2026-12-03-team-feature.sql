@@ -171,3 +171,8 @@ grant execute on function public.team_member_summary(uuid) to service_role;
 grant execute on function public.team_member_visible(uuid, uuid) to service_role;
 
 notify pgrst, 'reload schema';
+
+-- 2026-12-03 追記: ログインIDは3文字から使えるようにする（本部が短いIDを使うため。本番で実行済み）
+-- 管理画面からの発行（/api/admin/team-staff）は今までどおり4文字以上。
+alter table public.team_staff drop constraint if exists team_staff_login_id_check;
+alter table public.team_staff add constraint team_staff_login_id_check check (login_id ~ '^[a-z0-9_-]{3,32}$');
