@@ -75,7 +75,7 @@
   - `export async function createTeamToken(staffId: string, env: TeamEnv, now?: number): Promise<string>` → `team.v1.<staffId>.<now>.<署名hex>`
   - `export async function parseTeamToken(token: string, env: TeamEnv, now?: number): Promise<string | null>` → 有効なら staffId
   - `export async function verifyTeamStaff(request: Request, env: TeamEnv): Promise<{ ok: true; staff: TeamStaff; teams: TeamRef[] } | AuthError>`（`AuthError` は auth.ts と同じ形 `{ ok: false; status: number; error: string }`）
-  - `export async function isTeamMember(env: TeamEnv, teamId: string, userId: string): Promise<boolean>`
+  - `export async function isTeamMember(env: TeamEnv, teamId: string, userId: string): Promise<boolean>`（RPC `team_member_visible` を1回呼ぶ。チームに参加していて、今アプリを使える選手なら true。id が UUID でなければ問い合わせずに false）
   - `export function randomString(alphabet: string, length: number): string`（`crypto.getRandomValues`、偏りが出ないよう棄却法）
   - 定数 `TEAM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'`、`PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'`、`export function normalizeTeamCode(input: string): string`（大文字にし、アルファベット表に無い文字を除く）
 - 署名の鍵: `hmacSign(SUPABASE_SERVICE_ROLE_KEY, 'spomeal-team-token-v1')` の結果を鍵文字列として、`hmacSign(鍵, 'team.v1.<staffId>.<ts>')`。
@@ -190,7 +190,7 @@
 
 **Interfaces:**
 - Consumes: Task 4 の API。会員側は `apiFetch`（Supabase JWT が付く）。登録画面の参加は `authData.session.access_token` を Authorization に付けて直接 fetch。
-- 同意文（そのまま使う）: 「{チーム名}の監督・管理栄養士が、あなたの食事（写真を含む）・体組成・目標の記録を見られるようになります。プロフィールからいつでも抜けられます。」
+- 同意文（そのまま使う）: 「{チーム名}の監督・管理栄養士が、あなたの食事（写真を含む）・体組成・目標の記録を見られるようになります。プロフィールからいつでも抜けられます。18歳未満の方は、保護者の方の同意を得てから参加してください。」
 
 - [ ] **Step 1: TeamJoinSection を作る**（参加中のチーム一覧と「抜ける」（確認ダイアログあり）、コード入力 →「確認」で lookup → チーム名と同意文 →「同意して参加」で join）
 - [ ] **Step 2: 登録画面に足す**（「所属チーム名」の下に任意の「チームコード（チームから案内された方のみ）」。入力したら「確認」で lookup し、チーム名と同意文と同意のチェックを表示。コードを入れたのに確認・同意が済んでいなければ送信させない。signUp 後、セッションがあれば join。join が失敗しても登録は成功として進め、「チームへの参加はプロフィールから行ってください」と表示。セッションが無ければ同じ案内）

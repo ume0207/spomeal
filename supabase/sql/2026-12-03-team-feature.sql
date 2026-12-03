@@ -111,6 +111,29 @@ begin
 end;
 $$;
 
+-- チーム画面に出してよい選手か（チームに参加していて、今アプリを使える状態）
+-- アプリを使える状態 = profiles.subscription_status が active か trialing で、削除予定日を過ぎていない
+-- （/api/check-subscription の判定に合わせる。支払いが止まった選手は自動で見えなくなる）
+create or replace function public.team_member_visible(p_team_id uuid, p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from public.team_members tm
+      join public.profiles p on p.id = tm.user_id
+     where tm.team_id = p_team_id
+       and tm.user_id = p_user_id
+       and p.subscription_status in ('active', 'trialing')
+       and not (coalesce(p.pending_deletion, false)
+                and p.scheduled_deletion_at is not null
+                and p.scheduled_deletion_at <= now())
+  );
+$$;
+
 -- チームの選手一覧（名前・ふりがな・最後の食事記録日・最後の体組成記録日）を1回で返す
 create or replace function public.team_member_summary(p_team_id uuid)
 returns table (
@@ -131,6 +154,7 @@ as $$
     from public.team_members tm
     join auth.users u on u.id = tm.user_id
    where tm.team_id = p_team_id
+     and public.team_member_visible(tm.team_id, tm.user_id)
    order by 2, 1;
 $$;
 
@@ -138,10 +162,12 @@ revoke all on function public.team_staff_create(text, text, text, text) from pub
 revoke all on function public.team_staff_verify(text, text) from public, anon, authenticated;
 revoke all on function public.team_staff_set_password(uuid, text) from public, anon, authenticated;
 revoke all on function public.team_member_summary(uuid) from public, anon, authenticated;
+revoke all on function public.team_member_visible(uuid, uuid) from public, anon, authenticated;
 
 grant execute on function public.team_staff_create(text, text, text, text) to service_role;
 grant execute on function public.team_staff_verify(text, text) to service_role;
 grant execute on function public.team_staff_set_password(uuid, text) to service_role;
 grant execute on function public.team_member_summary(uuid) to service_role;
+grant execute on function public.team_member_visible(uuid, uuid) to service_role;
 
 notify pgrst, 'reload schema';
