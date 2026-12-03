@@ -234,7 +234,6 @@ export async function verifyAdmin(
   const { user } = userResult
 
   if (user.app_metadata?.role === 'admin') return userResult
-  if (user.user_metadata?.role === 'admin') return userResult
 
   const adminEmails = (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
   if (user.email && adminEmails.includes(user.email.toLowerCase())) return userResult
