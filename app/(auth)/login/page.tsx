@@ -288,8 +288,12 @@ function LoginForm() {
           >
             管理栄養士監修
           </a>
-          <div
+          {/* ロゴを押すと、監督・管理栄養士のチーム画面のログインへ（見た目は変えない） */}
+          <a
+            href="/team/login/"
             style={{
+              display: 'block',
+              textDecoration: 'none',
               fontSize: 'clamp(56px, 14vw, 90px)',
               fontWeight: 900,
               letterSpacing: '-0.03em',
@@ -301,7 +305,7 @@ function LoginForm() {
             }}
           >
             スポ<span>ミル</span>
-          </div>
+          </a>
           <div
             style={{
               fontSize: 'clamp(10px, 2vw, 13px)',
