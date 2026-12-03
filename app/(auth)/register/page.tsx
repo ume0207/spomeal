@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { teamConsentText } from '@/components/team/TeamJoinSection'
 
 function RegisterForm() {
   const router = useRouter()
@@ -36,6 +37,40 @@ function RegisterForm() {
   const [couponPlan, setCouponPlan] = useState<string | null>(null)
   const [couponError, setCouponError] = useState('')
 
+  // チームコード（任意）。「確認」でチーム名を確かめ、同意した時だけ登録後に参加する
+  const [teamCode, setTeamCode] = useState('')
+  const [teamFound, setTeamFound] = useState<{ id: string; name: string; code: string } | null>(null)
+  const [teamAgreed, setTeamAgreed] = useState(false)
+  const [teamLookupLoading, setTeamLookupLoading] = useState(false)
+  const [teamLookupError, setTeamLookupError] = useState('')
+  // 登録後のチーム参加の結果（成功画面に出す）
+  const [teamJoinResult, setTeamJoinResult] = useState<
+    { joined: true; name: string } | { joined: false; error: string } | null
+  >(null)
+
+  const handleTeamLookup = async () => {
+    const code = teamCode.trim()
+    if (!code) return
+    setTeamFound(null)
+    setTeamAgreed(false)
+    setTeamLookupError('')
+    setTeamLookupLoading(true)
+    try {
+      const res = await fetch(`/api/user/team/lookup?code=${encodeURIComponent(code)}`)
+      const json = (await res.json().catch(() => null)) as
+        { success?: boolean; team?: { id: string; name: string }; error?: string } | null
+      if (res.ok && json?.success && json.team) {
+        setTeamFound({ id: json.team.id, name: json.team.name, code })
+      } else {
+        setTeamLookupError(json?.error || 'チームコードを確認できませんでした')
+      }
+    } catch {
+      setTeamLookupError('通信に失敗しました。もう一度お試しください')
+    } finally {
+      setTeamLookupLoading(false)
+    }
+  }
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -47,6 +82,12 @@ function RegisterForm() {
     }
     if (password !== confirmPassword) {
       setError('パスワードが一致しません')
+      return
+    }
+    // チームコードを入れた場合は、確認と同意が済むまで送信させない
+    const trimmedTeamCode = teamCode.trim()
+    if (trimmedTeamCode && (!teamFound || !teamAgreed)) {
+      setError('チームコードを入力した場合は、「確認」を押して同意にチェックを入れてください。チームに参加しない場合は、チームコードを空欄にしてください')
       return
     }
 
@@ -100,6 +141,30 @@ function RegisterForm() {
       } catch {
         setCouponError('クーポンの適用に失敗しました（通信エラー）')
       }
+    }
+
+    // 確認・同意済みのチームコードがあれば、登録直後のセッションでチームに参加する。
+    // 失敗しても登録は成功として進め、成功画面でプロフィールからの参加を案内する。
+    // （下の 1.5 秒後の遷移より前に終わらせるため、ここで await する）
+    if (trimmedTeamCode && teamFound) {
+      const accessToken = authData?.session?.access_token
+      let joinError = ''
+      let joined = false
+      if (accessToken) {
+        try {
+          const joinRes = await fetch('/api/user/team/join', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({ code: teamFound.code }),
+          })
+          const joinJson = (await joinRes.json().catch(() => null)) as { success?: boolean; error?: string } | null
+          joined = joinRes.ok && joinJson?.success === true
+          if (!joined) joinError = joinJson?.error || ''
+        } catch {
+          // 通信エラーも「プロフィールから参加」の案内にする
+        }
+      }
+      setTeamJoinResult(joined ? { joined: true, name: teamFound.name } : { joined: false, error: joinError })
     }
 
     setSuccess(true)
@@ -286,6 +351,85 @@ function RegisterForm() {
                 required
                 style={inputStyle}
               />
+            </div>
+            <div style={{ marginBottom: '12px' }}>
+              <label style={labelStyle}>チームコード（チームから案内された方のみ）</label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  className="reg-input"
+                  type="text"
+                  placeholder="例：ABCD2345"
+                  value={teamCode}
+                  onChange={(e) => {
+                    // コードを変えたら、確認と同意をやり直す
+                    setTeamCode(e.target.value.toUpperCase())
+                    setTeamFound(null)
+                    setTeamAgreed(false)
+                    setTeamLookupError('')
+                  }}
+                  readOnly={teamLookupLoading}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  style={{ ...inputStyle, flex: 1, minWidth: 0, letterSpacing: '0.05em' }}
+                />
+                <button
+                  type="button"
+                  onClick={handleTeamLookup}
+                  disabled={teamLookupLoading || !teamCode.trim()}
+                  style={{
+                    flexShrink: 0,
+                    padding: '0 16px',
+                    background: 'rgba(34,197,94,0.15)',
+                    border: '1px solid rgba(34,197,94,0.4)',
+                    borderRadius: '10px',
+                    color: '#4ade80',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    fontFamily: 'inherit',
+                    opacity: !teamCode.trim() ? 0.5 : 1,
+                    cursor: teamLookupLoading ? 'wait' : !teamCode.trim() ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {teamLookupLoading ? '確認中...' : '確認'}
+                </button>
+              </div>
+              {teamLookupError && (
+                <p style={{ fontSize: '11px', color: '#f87171', marginTop: '6px' }}>{teamLookupError}</p>
+              )}
+              {teamFound && (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    background: 'rgba(34,197,94,0.08)',
+                    border: '1px solid rgba(34,197,94,0.3)',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                  }}
+                >
+                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#4ade80', marginBottom: '6px' }}>
+                    {teamFound.name}
+                  </div>
+                  <p style={{ fontSize: '11px', color: 'rgba(255,255,255,0.75)', lineHeight: 1.7, marginBottom: '10px' }}>
+                    {teamConsentText(teamFound.name)}
+                  </p>
+                  <label
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '8px',
+                      fontSize: '12px', fontWeight: 700, color: 'white', cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={teamAgreed}
+                      onChange={(e) => setTeamAgreed(e.target.checked)}
+                      required
+                      style={{ width: '16px', height: '16px', accentColor: '#22c55e', flexShrink: 0 }}
+                    />
+                    上記に同意してチームに参加する
+                  </label>
+                </div>
+              )}
             </div>
 
             {/* 連絡先 */}
@@ -656,6 +800,29 @@ function RegisterForm() {
                   続けてプランを選択・決済する →
                 </Link>
               </>
+            )}
+            {teamJoinResult && (
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: teamJoinResult.joined ? 'rgba(74,222,128,0.85)' : '#fbbf24',
+                  background: teamJoinResult.joined ? 'rgba(34,197,94,0.1)' : 'rgba(250,204,21,0.1)',
+                  border: `1px solid ${teamJoinResult.joined ? 'rgba(34,197,94,0.3)' : 'rgba(250,204,21,0.3)'}`,
+                  borderRadius: '10px',
+                  padding: '10px 14px',
+                  marginTop: '8px',
+                  lineHeight: 1.6,
+                }}
+              >
+                {teamJoinResult.joined ? (
+                  <>✅ 「{teamJoinResult.name}」に参加しました</>
+                ) : (
+                  <>
+                    ⚠️ {teamJoinResult.error && <>チームに参加できませんでした：{teamJoinResult.error}<br /></>}
+                    チームへの参加は、ログイン後にプロフィールの「チーム」から行ってください。
+                  </>
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { apiFetch } from '@/lib/api'
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import TeamJoinSection from '@/components/team/TeamJoinSection'
 
 const navItems = [
   { href: '/dashboard', icon: '🏠', label: 'ホーム', tutorialId: 'nav-home' },
@@ -656,6 +657,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             style={{
               background: '#fff', borderRadius: '20px', padding: '28px 24px',
               maxWidth: '400px', width: '100%',
+              maxHeight: '100%', overflowY: 'auto',
               boxShadow: '0 8px 40px rgba(0,0,0,0.15)',
             }}
           >
@@ -755,6 +757,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 {profileSaving ? '保存中...' : '保存する'}
               </button>
             </div>
+
+            {/* チーム（参加・脱退はその場で反映） */}
+            <TeamJoinSection />
           </div>
         </div>
       )}
