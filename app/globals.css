@@ -247,6 +247,8 @@ a {
 .reg-input:focus,
 .reg-select:focus { border-color: rgba(34,197,94,0.6); background: rgba(255,255,255,0.09); }
 .reg-select option { background: #1a2035; color: white; }
+/* 標準の見た目を外した日付欄は、iPhone の Safari で未入力だと高さがつぶれるため、中の空白を残して1行分の高さを保つ */
+.reg-input[type="date"]::-webkit-date-and-time-value { white-space: pre; }
 .reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .reg-submit {
   width: 100%; margin-top: 20px;

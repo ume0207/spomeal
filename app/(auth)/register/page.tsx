@@ -298,7 +298,12 @@ function RegisterForm() {
                   type="date"
                   value={birthdate}
                   onChange={(e) => setBirthdate(e.target.value)}
-                  style={inputStyle}
+                  style={{
+                    ...inputStyle,
+                    // iPhone の Safari は日付欄に最小幅と content-box を強制し、隣の「性別」へはみ出すため標準の見た目を外す
+                    appearance: 'none',
+                    WebkitAppearance: 'none',
+                  }}
                 />
               </div>
               <div>

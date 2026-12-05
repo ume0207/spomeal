@@ -540,7 +540,8 @@ function MemberContent() {
                   }
                 }}
                 onChange={(e) => { if (e.target.value) loadDay(e.target.value) }}
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer' }}
+                // iPhone の Safari は日付欄に content-box を強制し、透明な欄が右の「›」ボタンに重なるため標準の見た目を外す
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', boxSizing: 'border-box', appearance: 'none', WebkitAppearance: 'none' }}
               />
             </label>
             <button
