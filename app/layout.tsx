@@ -6,8 +6,8 @@ export const metadata: Metadata = {
   title: 'スポミル | sports meal',
   description: '勝つ体は、食事から。スポーツ栄養管理アプリ',
   icons: {
-    icon: '/icon.png',
-    apple: '/icon.png',
+    icon: '/spomeal-icon-v1.png',
+    apple: '/spomeal-apple-icon-v1.png',
   },
 }
 
